@@ -166,10 +166,11 @@ RunResult VM::RuntimeError(usize opOffset, StrView message, bool catchable)
     m_stack.clear();
     m_frames.clear();
     m_catchStack.clear();
-    m_pendingError.clear();
+    m_pendingError.reset();
     m_openUpvalues.clear();
     m_pendingOrigin = nullptr;
     m_callbackError.reset();
+    m_errorReported = true;
     return RunResult::RuntimeError;
 }
 
@@ -183,7 +184,8 @@ InterpretResult VM::Interpret(
     m_openUpvalues.clear();
     m_loadingModules.clear();
     m_catchStack.clear();
-    m_pendingError.clear();
+    m_pendingError.reset();
+    m_errorReported = false;
     m_instructionCount = 0;
     m_runStart = ch::steady_clock::now();
     m_pendingOrigin = nullptr;
@@ -621,7 +623,7 @@ RunResult VM::RunInner(usize baseFrameCount)
                     auto result = native.Call(nctx);
                     if (!result)
                     {
-                        if (result.error().empty())
+                        if (m_errorReported)
                             return RunResult::RuntimeError;
                         return RuntimeError(opOffset, result.error());
                     }
@@ -1173,11 +1175,11 @@ RunResult VM::RunInner(usize baseFrameCount)
                 if (Run(baseFrameCount) != InterpretResult::Ok)
                 {
                     m_loadingModules.pop_back();
-                    if (!m_pendingError.empty())
+                    if (m_pendingError)
                     {
-                        auto err = std::move(m_pendingError);
-                        m_pendingError.clear();
-                        return RuntimeError(opOffset, err);
+                        auto err = std::move(*m_pendingError);
+                        m_pendingError.reset();
+                        return RuntimeError(opOffset, std::move(err));
                     }
                     return RunResult::RuntimeError;
                 }
@@ -1427,6 +1429,7 @@ FunctionResult VM::CallValue(const Value& callee, std::span<const Value> args)
     if (m_frames.empty())
     {
         m_instructionCount = 0;
+        m_errorReported = false;
         m_runStart = ch::steady_clock::now();
     }
 
@@ -1504,10 +1507,10 @@ FunctionResult VM::CallValue(const Value& callee, std::span<const Value> args)
             if (m_frames.size() > baseFrameCount)
                 m_frames.resize(baseFrameCount);
 
-            if (!m_pendingError.empty())
+            if (m_pendingError)
             {
-                auto err = std::move(m_pendingError);
-                m_pendingError.clear();
+                auto err = std::move(*m_pendingError);
+                m_pendingError.reset();
                 return std::unexpected(std::move(err));
             }
             return std::unexpected(Str{});

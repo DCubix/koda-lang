@@ -108,7 +108,8 @@ private:
     std::unordered_map<Str, Value> m_globals{};
     Vec<CatchFrame> m_catchStack{};
     usize m_baseFrameCount{ 0 };
-    Str m_pendingError{};
+    Opt<Str> m_pendingError{};
+    bool m_errorReported{ false };
     Opt<Str> m_callbackError{};
     SP<const ErrorOrigin> m_pendingOrigin{ nullptr };
 

@@ -796,3 +796,81 @@ TEST_CASE("phase15_6: break and continue unwinding in match and catch")
         CHECK_EQ(out.output, Str("false\n"));
     }
 }
+
+TEST_CASE("phase15_6: empty-message errors and m_errorReported")
+{
+    {
+        auto out = test::RunSource(
+            "let r = catch assert(false, \"\")\n"
+            "print(r.ok, len(r.error))\n"
+        );
+        CHECK(out.result == InterpretResult::Ok);
+        CHECK_EQ(out.output, Str("false 0\n"));
+    }
+
+    {
+        auto out = test::RunSource("assert(false, \"\")\n");
+        CHECK(out.result == InterpretResult::RuntimeError);
+        CHECK_EQ(out.diagnostics.size(), static_cast<usize>(1));
+    }
+
+    {
+        auto out = test::RunSource(
+            "let r = catch map([1], fn(x) { assert(false, \"\") })\n"
+            "print(r.ok, len(r.error))\n"
+        );
+        CHECK(out.result == InterpretResult::Ok);
+        CHECK_EQ(out.output, Str("false 0\n"));
+    }
+
+    {
+        auto out = test::RunSource("map([1], fn(x) { 1 / 0 })\n");
+        CHECK(out.result == InterpretResult::RuntimeError);
+        CHECK_EQ(out.diagnostics.size(), static_cast<usize>(1));
+        CHECK(out.HasDiagnosticContaining("Division by zero"));
+    }
+
+    {
+        auto out = test::RunSource(
+            "map([1], fn(x) { map([2], fn(y) { 1 / 0 }) })\n"
+        );
+        CHECK(out.result == InterpretResult::RuntimeError);
+        CHECK_EQ(out.diagnostics.size(), static_cast<usize>(1));
+        CHECK(out.HasDiagnosticContaining("Division by zero"));
+    }
+
+    {
+        auto tmpFile =
+            std::filesystem::temp_directory_path() / "koda_test_15_6_empty.koda";
+        {
+            std::ofstream ofs(tmpFile, std::ios::binary);
+            ofs << "assert(false, \"\")\n";
+        }
+        auto out = test::RunSource(fmt::format(
+            "let r = catch (fn() {{ import \"{}\" }})()\n"
+            "print(r.ok, len(r.error))\n",
+            tmpFile.generic_string()
+        ));
+        std::error_code ec;
+        std::filesystem::remove(tmpFile, ec);
+        CHECK(out.result == InterpretResult::Ok);
+        CHECK_EQ(out.output, Str("false 0\n"));
+    }
+
+    {
+        Engine engine;
+        auto evalRes = engine.Eval(
+            "fn boom() { return 1 / 0 }\n"
+            "fn check() { let r = catch assert(false, \"\"); return r.ok }\n"
+        );
+        CHECK(evalRes == InterpretResult::Ok);
+
+        auto boomRes = engine.Call("boom");
+        CHECK(!boomRes.has_value());
+
+        auto checkRes = engine.Call("check");
+        CHECK(checkRes.has_value());
+        CHECK(IsBool(*checkRes));
+        CHECK_EQ(AsBool(*checkRes), false);
+    }
+}
