@@ -107,6 +107,8 @@ enum class Op : u8
     // Error handling
     PushCatch,
     PopCatch,
+
+    DiscardCatch,
 };
 
 class Chunk

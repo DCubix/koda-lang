@@ -41,7 +41,8 @@ struct Local
 struct LoopContext
 {
     usize continueTarget{ 0 };
-    i32 scopeDepth{ 0 };
+    usize stackDepth{ 0 };
+    usize catchDepth{ 0 };
     Vec<usize> breakJumps{};
 };
 
@@ -65,6 +66,7 @@ struct FunctionContext
     Vec<Local> locals{};
     i32 scopeDepth{ 0 };
     usize stackDepth{ 0 };
+    usize catchDepth{ 0 };
     Vec<LoopContext> loops{};
     Vec<UpvalueDesc> upvalues{};
 };
@@ -150,6 +152,9 @@ private:
     i32& CurrentScopeDepth() { return CurrentFn().scopeDepth; }
     usize& CurrentStackDepth() { return CurrentFn().stackDepth; }
 
+    usize CurrentCatchDepth() const { return CurrentFn().catchDepth; }
+    usize& CurrentCatchDepth() { return CurrentFn().catchDepth; }
+
     bool IsAtEnd() const;
     bool Check(TokenType type) const;
     bool Match(TokenType type);
@@ -173,7 +178,7 @@ private:
     void PatchJump(usize offset);
     void PatchAllBreakJumps();
 
-    void EmitPopLocalsAbove(i32 targetDepth, SourceSpan span);
+    void EmitUnwindLoop(const LoopContext& loop, SourceSpan span);
 
     u16 GetLocalSlot() const;
 

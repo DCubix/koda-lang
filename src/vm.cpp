@@ -720,6 +720,11 @@ RunResult VM::RunInner(usize baseFrameCount)
                 CloseUpvalues(base);
 
                 m_frames.pop_back();
+                while (!m_catchStack.empty() &&
+                       m_catchStack.back().frameCount > m_frames.size())
+                {
+                    m_catchStack.pop_back();
+                }
 
                 m_stack.resize(base);
                 Push(std::move(result));
@@ -1343,7 +1348,12 @@ RunResult VM::RunInner(usize baseFrameCount)
                 }
             }
             break;
-            // Stack and I/O
+            case Op::DiscardCatch:
+            {
+                assert(!m_catchStack.empty());
+                m_catchStack.pop_back();
+            }
+            break;
             case Op::Pop:
                 Pop();
                 break;

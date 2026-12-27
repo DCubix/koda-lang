@@ -1041,18 +1041,6 @@ void Compiler::EmitLoop(usize loopStart, SourceSpan span)
     CurrentChunk().WriteU16(static_cast<u16>(offset), span);
 }
 
-void Compiler::EmitPopLocalsAbove(i32 targetDepth, SourceSpan span)
-{
-    for (isize i = static_cast<isize>(CurrentLocals().size()) - 1; i >= 0; --i)
-    {
-        if (CurrentLocals()[i].depth <= targetDepth)
-            break;
-        EmitOp(
-            CurrentLocals()[i].isCaptured ? Op::CloseUpvalue : Op::Pop, span
-        );
-    }
-}
-
 void Compiler::BreakStatement()
 {
     ConsumeEndOfStatement();
@@ -1061,7 +1049,7 @@ void Compiler::BreakStatement()
         Error("Cannot use 'break' outside of a loop");
         return;
     }
-    EmitPopLocalsAbove(CurrentLoops().back().scopeDepth, Previous().span);
+    EmitUnwindLoop(CurrentLoops().back(), Previous().span);
     CurrentLoops().back().breakJumps.push_back(
         EmitJump(Op::Jump, Previous().span)
     );
@@ -1075,7 +1063,7 @@ void Compiler::ContinueStatement()
         Error("Cannot use 'continue' outside of a loop");
         return;
     }
-    EmitPopLocalsAbove(CurrentLoops().back().scopeDepth, Previous().span);
+    EmitUnwindLoop(CurrentLoops().back(), Previous().span);
     EmitLoop(CurrentLoops().back().continueTarget, Previous().span);
 }
 
@@ -1115,7 +1103,8 @@ void Compiler::ForInfLoop()
     usize loopStart = CurrentChunk().GetSize();
     CurrentLoops().push_back({
         .continueTarget = loopStart,
-        .scopeDepth = CurrentScopeDepth(),
+        .stackDepth = CurrentStackDepth(),
+        .catchDepth = CurrentCatchDepth(),
     });
     Statement();
     EmitLoop(loopStart, Previous().span);
@@ -1148,6 +1137,31 @@ void Compiler::PatchAllBreakJumps()
     {
         PatchJump(offset);
     }
+}
+
+void Compiler::EmitUnwindLoop(const LoopContext& loop, SourceSpan span)
+{
+    for (usize slot = CurrentStackDepth(); slot > loop.stackDepth; slot--)
+    {
+        auto targetSlot = slot - 1;
+
+        Local* foundLocal{ nullptr };
+        for (usize li = CurrentLocals().size(); li-- > 0;)
+        {
+            auto& local = CurrentLocals()[li];
+            if (local.initialized && local.slot == targetSlot)
+            {
+                foundLocal = &local;
+                break;
+            }
+        }
+
+        bool shouldPop = !foundLocal || !foundLocal->isCaptured;
+        EmitOp(shouldPop ? Op::Pop : Op::CloseUpvalue, span);
+    }
+
+    for (usize c = CurrentCatchDepth(); c > loop.catchDepth; --c)
+        EmitOp(Op::DiscardCatch, span);
 }
 
 void Compiler::MatchExpr([[maybe_unused]] bool canAssign)
@@ -1981,7 +1995,8 @@ void Compiler::ForInLoop()
     PatchJump(bodyJump);
     CurrentLoops().push_back({
         .continueTarget = incrementStart,
-        .scopeDepth = CurrentScopeDepth(),
+        .stackDepth = CurrentStackDepth(),
+        .catchDepth = CurrentCatchDepth(),
     });
     Statement();
     EmitLoop(incrementStart, span);
@@ -2011,7 +2026,8 @@ void Compiler::ForCondLoop()
     usize exitJump = EmitJump(Op::JumpIfFalse, Previous().span);
     CurrentLoops().push_back({
         .continueTarget = loopStart,
-        .scopeDepth = CurrentScopeDepth(),
+        .stackDepth = CurrentStackDepth(),
+        .catchDepth = CurrentCatchDepth(),
     });
     Statement();
     EmitLoop(loopStart, Previous().span);
@@ -2211,8 +2227,10 @@ void Compiler::CatchExpr([[maybe_unused]] bool canAssign)
 {
     auto span = Previous().span;
     usize catchJump = EmitJump(Op::PushCatch, span);
+    CurrentCatchDepth()++;
     ParsePrecedence(Precedence::Or);
     EmitOp(Op::PopCatch, span);
+    CurrentCatchDepth()--;
     PatchJump(catchJump);
 }
 

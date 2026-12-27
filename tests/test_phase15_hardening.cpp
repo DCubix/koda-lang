@@ -682,3 +682,117 @@ TEST_CASE("phase15_6: Compiler::Variable local metadata lookup")
         ));
     }
 }
+
+TEST_CASE("phase15_6: break and continue unwinding in match and catch")
+{
+    {
+        auto out = test::RunSource(
+            "let seen = []\n"
+            "for (let i in 0..5) {\n"
+            "    let x = match (i) {\n"
+            "        2 => { continue }\n"
+            "        _ => i\n"
+            "    }\n"
+            "    push(seen, x)\n"
+            "}\n"
+            "print(seen)\n"
+        );
+        CHECK(out.result == InterpretResult::Ok);
+        CHECK_EQ(out.output, Str("[0, 1, 3, 4]\n"));
+    }
+
+    {
+        auto out = test::RunSource(
+            "let seen = []\n"
+            "for (let i in 0..5) {\n"
+            "    let x = match (i) {\n"
+            "        3 => { break }\n"
+            "        _ => i\n"
+            "    }\n"
+            "    push(seen, x)\n"
+            "}\n"
+            "print(seen)\n"
+        );
+        CHECK(out.result == InterpretResult::Ok);
+        CHECK_EQ(out.output, Str("[0, 1, 2]\n"));
+    }
+
+    {
+        auto out = test::RunSource(
+            "let fns = []\n"
+            "let sum = 0\n"
+            "for (let i in 0..4) {\n"
+            "    let v = 10 + match (i) {\n"
+            "        2 => {\n"
+            "            let c = i * 10\n"
+            "            push(fns, fn() => c)\n"
+            "            continue\n"
+            "        }\n"
+            "        _ => i\n"
+            "    }\n"
+            "    sum += v\n"
+            "}\n"
+            "let f = fn(a, b, c) => a + b + c\n"
+            "let res = 0\n"
+            "for (let i in 0..4) {\n"
+            "    res = f(1, 2, match (i) {\n"
+            "        2 => { break }\n"
+            "        _ => i\n"
+            "    })\n"
+            "}\n"
+            "print(sum, fns[0](), res)\n"
+        );
+        CHECK(out.result == InterpretResult::Ok);
+        CHECK_EQ(out.output, Str("34 20 4\n"));
+    }
+
+    {
+        auto out = test::RunSource(
+            "for (let i in 0..3) {\n"
+            "    let r = catch match (i) {\n"
+            "        1 => { break }\n"
+            "        _ => 10\n"
+            "    }\n"
+            "}\n"
+            "let z = 1 / 0\n"
+            "print(\"after:\", z)\n"
+        );
+        CHECK(out.result == InterpretResult::RuntimeError);
+        CHECK(out.HasDiagnosticContaining("Division by zero"));
+        CHECK_EQ(out.output, Str(""));
+    }
+
+    {
+        auto out = test::RunSource(
+            "for (let i in 0..3) {\n"
+            "    let r = catch (catch match (i) {\n"
+            "        1 => { continue }\n"
+            "        _ => i\n"
+            "    })\n"
+            "}\n"
+            "let z = 1 / 0\n"
+            "print(\"after:\", z)\n"
+        );
+        CHECK(out.result == InterpretResult::RuntimeError);
+        CHECK(out.HasDiagnosticContaining("Division by zero"));
+        CHECK_EQ(out.output, Str(""));
+    }
+
+    {
+        auto out = test::RunSource(
+            "let r = catch match (0) {\n"
+            "    0 => {\n"
+            "        for (let i in 0..5) {\n"
+            "            if (i == 2) {\n"
+            "                break\n"
+            "            }\n"
+            "        }\n"
+            "        1 / 0\n"
+            "    }\n"
+            "}\n"
+            "print(r.ok)\n"
+        );
+        CHECK(out.result == InterpretResult::Ok);
+        CHECK_EQ(out.output, Str("false\n"));
+    }
+}

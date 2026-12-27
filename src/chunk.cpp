@@ -363,6 +363,8 @@ usize Chunk::DisassembleInstruction(usize offset, const SourceFile* source)
             return HmSimpleInstruction("IterPreparePair", offset);
         case Op::IterGetPair:
             return HmSimpleInstruction("IterGetPair", offset);
+        case Op::DiscardCatch:
+            return HmSimpleInstruction("DiscardCatch", offset);
     }
 
     fmt::println("Unknown opcode {}", fmt::underlying(op));
