@@ -6,6 +6,7 @@
 #include "userdata.hpp"
 #include "collection.hpp"
 #include "buffer.hpp"
+#include "module.hpp"
 
 #include <type_traits>
 #include <algorithm>
@@ -655,16 +656,15 @@ std::pair<Opt<u8>, NativeCallback> BindNative(F fn)
 class ModuleBuilder
 {
 public:
-    explicit ModuleBuilder(std::unordered_map<Str, Value>& target)
-        : m_target(target)
-    {
-    }
+    explicit ModuleBuilder(Module& target) : m_target(target) {}
 
     template <typename F>
     ModuleBuilder& Fn(Str name, F&& fn)
     {
         auto [arity, cb] = native::BindNative(std::forward<F>(fn));
-        m_target[name] = MakeObject<NativeFunction>(name, std::move(cb), arity);
+        m_target.DefineGlobal(
+            name, MakeObject<NativeFunction>(name, std::move(cb), arity), true
+        );
         return *this;
     }
 
@@ -672,11 +672,11 @@ public:
 
     ModuleBuilder& Const(Str name, Value val)
     {
-        m_target[std::move(name)] = std::move(val);
+        m_target.DefineGlobal(std::move(name), std::move(val), true);
         return *this;
     }
 
 private:
-    std::unordered_map<Str, Value>& m_target;
+    Module& m_target;
 };
 } // namespace koda

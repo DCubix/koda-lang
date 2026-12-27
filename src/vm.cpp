@@ -32,8 +32,10 @@ namespace ch = std::chrono;
 VM::VM(DiagnosticEngine& diagnostics) : m_diagnostics(diagnostics)
 {
     m_mainModule = std::make_shared<Module>("<main>", "");
+    m_globalModule = std::make_shared<Module>("<globals>", "");
 
     RegisterCore();
+
     stdlib::RegisterAll(*this);
     ffi::RegisterModule(*this);
     buffer::RegisterModule(*this);
@@ -497,8 +499,17 @@ RunResult VM::RunInner(usize baseFrameCount)
             case Op::DefineGlobal:
             {
                 auto name = AsString(ChunkConstants()[ReadU16()]);
-                auto& globs = CurrentModule()->GetGlobals();
-                globs[name] = Pop();
+                auto res = CurrentModule()->DefineGlobal(name, Pop(), false);
+                if (!res)
+                    return RuntimeError(opOffset, res.error());
+            }
+            break;
+            case Op::DefineGlobalConst:
+            {
+                auto name = AsString(ChunkConstants()[ReadU16()]);
+                auto res = CurrentModule()->DefineGlobal(name, Pop(), true);
+                if (!res)
+                    return RuntimeError(opOffset, res.error());
             }
             break;
             case Op::GetGlobal:
@@ -515,12 +526,9 @@ RunResult VM::RunInner(usize baseFrameCount)
             case Op::SetGlobal:
             {
                 auto name = AsString(ChunkConstants()[ReadU16()]);
-                auto glob = GetGlobal(name);
-                if (!glob)
-                    return RuntimeError(
-                        opOffset, fmt::format("Undefined variable '{}'", name)
-                    );
-                *glob = Peek(0);
+                auto res = AssignGlobal(name, Peek(0));
+                if (!res)
+                    return RuntimeError(opOffset, res.error());
             }
             break;
             case Op::GetLocal:
@@ -1546,11 +1554,11 @@ FunctionResult VM::CallValue(const Value& callee, std::span<const Value> args)
 ModuleBuilder VM::RegisterModule(Str name)
 {
     if (name.empty())
-        return ModuleBuilder(m_globals);
+        return ModuleBuilder(*m_globalModule);
 
     auto mod = std::make_shared<Module>(name, "");
     m_modules[name] = mod;
-    return ModuleBuilder(mod->GetGlobals());
+    return ModuleBuilder(*mod);
 }
 
 Opt<Value> VM::FindGlobal(StrView name) const
@@ -1559,8 +1567,8 @@ Opt<Value> VM::FindGlobal(StrView name) const
     if (it != m_mainModule->GetGlobals().end())
         return it->second;
 
-    auto it2 = m_globals.find(Str{ name });
-    if (it2 != m_globals.end())
+    auto it2 = m_globalModule->GetGlobals().find(Str{ name });
+    if (it2 != m_globalModule->GetGlobals().end())
         return it2->second;
 
     return std::nullopt;
@@ -1574,7 +1582,7 @@ void VM::SetGlobal(Str name, Value value)
         it->second = std::move(value);
         return;
     }
-    m_globals[std::move(name)] = std::move(value);
+    m_globalModule->GetGlobals()[std::move(name)] = std::move(value);
 }
 
 void VM::WriteOutput(StrView text) const
@@ -1602,11 +1610,41 @@ Value* VM::GetGlobal(StrView name)
     if (it != globs.end())
         return &it->second;
 
-    auto it2 = m_globals.find(Str{ name });
-    if (it2 != m_globals.end())
+    auto it2 = m_globalModule->GetGlobals().find(Str{ name });
+    if (it2 != m_globalModule->GetGlobals().end())
         return &it2->second;
 
     return nullptr;
+}
+
+std::expected<void, Str> VM::AssignGlobal(StrView name, Value value)
+{
+    auto nameStr = Str{ name };
+
+    auto& globs = CurrentModule()->GetGlobals();
+    auto it = globs.find(nameStr);
+    if (it != globs.end())
+    {
+        if (CurrentModule()->IsConstant(nameStr))
+            return std::unexpected(
+                fmt::format("Cannot assign to const variable '{}'", name)
+            );
+        it->second = std::move(value);
+        return {};
+    }
+
+    auto it2 = m_globalModule->GetGlobals().find(nameStr);
+    if (it2 != m_globalModule->GetGlobals().end())
+    {
+        if (m_globalModule->IsConstant(nameStr))
+            return std::unexpected(
+                fmt::format("Cannot assign to const variable '{}'", name)
+            );
+        it2->second = std::move(value);
+        return {};
+    }
+
+    return std::unexpected(fmt::format("Undefined variable '{}'", name));
 }
 
 std::expected<Str, Str> VM::ResolveModulePath(StrView specifier) const

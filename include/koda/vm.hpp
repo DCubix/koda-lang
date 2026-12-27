@@ -105,7 +105,9 @@ private:
 
     Vec<CallFrame> m_frames{};
     Vec<SP<Upvalue>> m_openUpvalues{};
-    std::unordered_map<Str, Value> m_globals{};
+
+    SP<Module> m_globalModule{};
+
     Vec<CatchFrame> m_catchStack{};
     usize m_baseFrameCount{ 0 };
     Opt<Str> m_pendingError{};
@@ -159,6 +161,7 @@ private:
     }
     std::expected<Str, Str> ResolveModulePath(StrView specifier) const;
     Value* GetGlobal(StrView name);
+    std::expected<void, Str> AssignGlobal(StrView name, Value value);
 
     usize IP() const { return CurrentFrame().ip; }
     usize StackBase() const { return CurrentFrame().stackBase; }

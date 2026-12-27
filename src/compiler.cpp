@@ -124,6 +124,7 @@ std::shared_ptr<Function> Compiler::Compile(
     const Vec<Token>& tokens, bool isRepl, SP<const SourceFile> source
 )
 {
+    m_assignedGlobals.clear();
     m_functionStack.clear();
     m_source = std::move(source);
 
@@ -609,6 +610,21 @@ Str Compiler::UnescapeString(StrView raw, bool stripStart, bool stripEnd)
     return out;
 }
 
+void Compiler::CheckConstGlobal(const Str& name, bool isConst)
+{
+    if (m_assignedGlobals.contains(name) && isConst)
+    {
+        auto it = m_assignedGlobals.find(name);
+        ErrorAt(
+            it->second,
+            fmt::format("Cannot assign to const variable '{}'", name)
+        );
+        m_assignedGlobals.erase(name);
+    }
+    else if (!isConst)
+        m_assignedGlobals.erase(name);
+}
+
 void Compiler::StringLiteral([[maybe_unused]] bool canAssign)
 {
     Str decoded = UnescapeString(Previous().lexeme, true, true);
@@ -819,8 +835,11 @@ void Compiler::VarDeclaration(bool isConst)
         if (!m_panicMode)
             m_globals[name] = isConst;
 
-        EmitOp(Op::DefineGlobal, nameTok.span);
+        auto op = isConst ? Op::DefineGlobalConst : Op::DefineGlobal;
+        EmitOp(op, nameTok.span);
         CurrentChunk().WriteU16(IdentifierConstant(name), nameTok.span);
+
+        CheckConstGlobal(name, isConst);
     }
     else
     {
@@ -877,6 +896,11 @@ void Compiler::Variable(bool canAssign)
             );
             return;
         }
+
+        if (setOp == Op::SetGlobal &&
+            !m_globals.contains(Str{ nameTok.lexeme }))
+            m_assignedGlobals.try_emplace(Str{ nameTok.lexeme }, nameTok.span);
+
         Expression();
         EmitOp(setOp, nameTok.span);
         CurrentChunk().WriteU16(arg, nameTok.span);
@@ -895,6 +919,11 @@ void Compiler::Variable(bool canAssign)
             );
             return;
         }
+
+        if (setOp == Op::SetGlobal &&
+            !m_globals.contains(Str{ nameTok.lexeme }))
+            m_assignedGlobals.try_emplace(Str{ nameTok.lexeme }, nameTok.span);
+
         EmitOp(getOp, nameTok.span);
         CurrentChunk().WriteU16(arg, nameTok.span);
 
@@ -1383,7 +1412,6 @@ void Compiler::Call([[maybe_unused]] bool canAssign)
 
 void Compiler::FnDeclaration()
 {
-    // TODO: lambdas/anon functions
     Consume(TokenType::Identifier, "Expected function name");
     if (m_panicMode)
         return;
@@ -1414,8 +1442,9 @@ void Compiler::FnDeclaration()
 
     if (CurrentScopeDepth() == 0)
     {
-        EmitOp(Op::DefineGlobal, Previous().span);
+        EmitOp(Op::DefineGlobalConst, Previous().span);
         CurrentChunk().WriteU16(IdentifierConstant(name), nameTok.span);
+        CheckConstGlobal(name, true);
     }
 }
 
@@ -2106,14 +2135,16 @@ void Compiler::StructDeclaration()
 
     if (CurrentScopeDepth() == 0)
     {
-        if (m_globals.contains(Str{ tok.lexeme }))
+        auto name = Str{ tok.lexeme };
+        if (m_globals.contains(name))
         {
             ErrorAt(tok.span, "Duplicate declaration in global scope");
             return;
         }
-        m_globals[Str{ tok.lexeme }] = true;
-        EmitOp(Op::DefineGlobal, tok.span);
+        m_globals[name] = true;
+        EmitOp(Op::DefineGlobalConst, tok.span);
         CurrentChunk().WriteU16(IdentifierConstant(tok.lexeme), tok.span);
+        CheckConstGlobal(name, true);
     }
     else
     {
@@ -2161,8 +2192,9 @@ void Compiler::ImportDeclaration()
             return;
         }
         m_globals[Str{ bindingName }] = true;
-        EmitOp(Op::DefineGlobal, tok.span);
+        EmitOp(Op::DefineGlobalConst, tok.span);
         CurrentChunk().WriteU16(IdentifierConstant(bindingName), tok.span);
+        CheckConstGlobal(bindingName, true);
     }
     else
     {

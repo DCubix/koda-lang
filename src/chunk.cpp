@@ -365,6 +365,8 @@ usize Chunk::DisassembleInstruction(usize offset, const SourceFile* source)
             return HmSimpleInstruction("IterGetPair", offset);
         case Op::DiscardCatch:
             return HmSimpleInstruction("DiscardCatch", offset);
+        case Op::DefineGlobalConst:
+            return HmConstantInstruction("DefineGlobalConst", *this, offset);
     }
 
     fmt::println("Unknown opcode {}", fmt::underlying(op));

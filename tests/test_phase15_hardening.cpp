@@ -874,3 +874,145 @@ TEST_CASE("phase15_6: empty-message errors and m_errorReported")
         CHECK_EQ(AsBool(*checkRes), false);
     }
 }
+
+TEST_CASE("phase15_6: const enforcement for forward globals and builtins")
+{
+    {
+        auto out = test::RunSource("print = 42\nprint(\"hi\")\n");
+        CHECK(out.result == InterpretResult::RuntimeError);
+        CHECK(out.HasDiagnosticContaining(
+            "Cannot assign to const variable 'print'"
+        ));
+    }
+
+    {
+        auto out = test::RunSource("len = 1\n");
+        CHECK(out.result == InterpretResult::RuntimeError);
+        CHECK(out.HasDiagnosticContaining(
+            "Cannot assign to const variable 'len'"
+        ));
+    }
+
+    {
+        auto out = test::RunSource("Result = 0\n");
+        CHECK(out.result == InterpretResult::RuntimeError);
+        CHECK(out.HasDiagnosticContaining(
+            "Cannot assign to const variable 'Result'"
+        ));
+    }
+
+    {
+        Engine engine;
+        CHECK(engine.Eval("fn sneak() { X += 1 }") == InterpretResult::Ok);
+        CHECK(engine.Eval("const X = 1") == InterpretResult::Ok);
+        CHECK(engine.Eval("sneak()") == InterpretResult::RuntimeError);
+        CHECK(
+            engine.FormatDiagnostics().find(
+                "Cannot assign to const variable 'X'"
+            ) != Str::npos
+        );
+    }
+
+    {
+        auto out = test::RunSource(
+            "let r = catch (fn() { print = 42 })()\n"
+            "print(r.ok, contains(r.error, \"Cannot assign to const "
+            "variable\"))\n"
+        );
+        CHECK(out.result == InterpretResult::Ok);
+        CHECK_EQ(out.output, Str("false true\n"));
+    }
+
+    {
+        auto out = test::RunSource("fn sneak() { X = 99 }\nconst X = 1\n");
+        CHECK(out.compileError);
+        CHECK(out.HasDiagnosticContaining(
+            "Cannot assign to const variable 'X'"
+        ));
+    }
+
+    {
+        auto out = test::RunSource("fn sneak() { X += 1 }\nconst X = 1\n");
+        CHECK(out.compileError);
+        CHECK(out.HasDiagnosticContaining(
+            "Cannot assign to const variable 'X'"
+        ));
+    }
+
+    {
+        auto out = test::RunSource("fn sneak() { foo = 1 }\nfn foo() {}\n");
+        CHECK(out.compileError);
+        CHECK(out.HasDiagnosticContaining(
+            "Cannot assign to const variable 'foo'"
+        ));
+    }
+
+    {
+        auto out = test::RunSource("fn sneak() { P = 1 }\nstruct P { x }\n");
+        CHECK(out.compileError);
+        CHECK(out.HasDiagnosticContaining(
+            "Cannot assign to const variable 'P'"
+        ));
+    }
+
+    {
+        auto out = test::RunSource("fn sneak() { math = 1 }\nimport \"math\"\n");
+        CHECK(out.compileError);
+        CHECK(out.HasDiagnosticContaining(
+            "Cannot assign to const variable 'math'"
+        ));
+    }
+
+    {
+        auto out = test::RunSource(
+            "fn get_pi() { return PI }\n"
+            "const PI = 3.14\n"
+            "print(get_pi())\n"
+        );
+        CHECK(out.result == InterpretResult::Ok);
+        CHECK_EQ(out.output, Str("3.14\n"));
+    }
+
+    {
+        auto out = test::RunSource(
+            "fn is_even(n) { return n == 0 ? true : is_odd(n - 1) }\n"
+            "fn is_odd(n) { return n == 0 ? false : is_even(n - 1) }\n"
+            "print(is_even(4), is_odd(3))\n"
+        );
+        CHECK(out.result == InterpretResult::Ok);
+        CHECK_EQ(out.output, Str("true true\n"));
+    }
+
+    {
+        auto out = test::RunSource(
+            "fn bump() { X += 1 }\n"
+            "let X = 1\n"
+            "bump()\n"
+            "print(X)\n"
+        );
+        CHECK(out.result == InterpretResult::Ok);
+        CHECK_EQ(out.output, Str("2\n"));
+    }
+
+    {
+        Engine engine;
+        CHECK(engine.Eval("fn sneak() { X = 99 }") == InterpretResult::Ok);
+        CHECK(engine.Eval("const X = 1") == InterpretResult::Ok);
+        CHECK(engine.Eval("sneak()") == InterpretResult::RuntimeError);
+        CHECK(
+            engine.FormatDiagnostics().find(
+                "Cannot assign to const variable 'X'"
+            ) != Str::npos
+        );
+    }
+
+    {
+        Engine engine;
+        engine.SetGlobal("score", 10.0);
+        CHECK(engine.Eval("score = score + 5") == InterpretResult::Ok);
+        auto score = engine.GetGlobal("score");
+        CHECK(score.has_value());
+        CHECK(IsNumber(*score));
+        CHECK_EQ(AsNumber(*score), 15.0);
+    }
+}

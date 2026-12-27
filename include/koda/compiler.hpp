@@ -122,6 +122,8 @@ private:
     std::unordered_map<Str, bool> m_globals{};
     Vec<FunctionContext> m_functionStack{};
 
+    std::unordered_map<Str, SourceSpan> m_assignedGlobals{};
+
     const Token& Current() const;
     const Token& Previous() const;
 
@@ -231,5 +233,7 @@ private:
     u16 BindAnonLocal(bool isConst);
 
     Str UnescapeString(StrView raw, bool stripStart, bool stripEnd);
+
+    void CheckConstGlobal(const Str& name, bool isConst);
 };
 } // namespace koda

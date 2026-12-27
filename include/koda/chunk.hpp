@@ -63,6 +63,7 @@ enum class Op : u8
 
     // Globals
     DefineGlobal,
+    DefineGlobalConst,
     GetGlobal,
     SetGlobal,
 
