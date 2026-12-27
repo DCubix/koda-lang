@@ -186,7 +186,7 @@ private:
     void DeclareLocal(const Token& nameTok, bool isConst);
     Local& LastLocal();
     void PushAnonLocal(bool isConst);
-    Opt<u16> ResolveLocal(
+    Opt<usize> ResolveLocal(
         const Token& nameTok, Opt<usize> fnIdx = std::nullopt
     );
     Opt<u16> ResolveUpvalue(const Token& nameTok, usize fnIdx);

@@ -838,12 +838,13 @@ void Compiler::Variable(bool canAssign)
     u16 arg{ 0 };
     bool isConst{ false };
 
-    if (auto slot = ResolveLocal(nameTok))
+    if (auto index = ResolveLocal(nameTok))
     {
+        const auto& local = CurrentLocals()[*index];
         getOp = Op::GetLocal;
         setOp = Op::SetLocal;
-        arg = *slot;
-        isConst = CurrentLocals()[arg].isConst;
+        arg = local.slot;
+        isConst = local.isConst;
     }
     else if (auto uv = ResolveUpvalue(nameTok, m_functionStack.size() - 1))
     {
@@ -953,7 +954,7 @@ void Compiler::DeclareLocal(const Token& nameTok, bool isConst)
     });
 }
 
-Opt<u16> Compiler::ResolveLocal(const Token& nameTok, Opt<usize> fnIdx)
+Opt<usize> Compiler::ResolveLocal(const Token& nameTok, Opt<usize> fnIdx)
 {
     usize idx = fnIdx ? *fnIdx : m_functionStack.size() - 1;
     const auto& locals = m_functionStack[idx].locals;
@@ -970,7 +971,7 @@ Opt<u16> Compiler::ResolveLocal(const Token& nameTok, Opt<usize> fnIdx)
                     "Cannot read local variable in its own initializer"
                 );
             }
-            return local.slot;
+            return static_cast<usize>(i);
         }
     }
     return std::nullopt;
@@ -1593,22 +1594,12 @@ Opt<u16> Compiler::ResolveUpvalue(const Token& nameTok, usize fnIdx)
     if (fnIdx == 0)
         return std::nullopt;
 
-    auto slot = ResolveLocal(nameTok, fnIdx - 1);
-    if (slot)
+    auto index = ResolveLocal(nameTok, fnIdx - 1);
+    if (index)
     {
-        auto& locals = m_functionStack[fnIdx - 1].locals;
-        auto it = std::find_if(
-            locals.begin(), locals.end(),
-            [&](Local& l) { return l.slot == *slot; }
-        );
-        if (it == locals.end())
-        {
-            Error("Local not found for upvalue");
-            return std::nullopt;
-        }
-
-        it->isCaptured = true;
-        return AddUpvalue(fnIdx, it->slot, true, it->isConst);
+        auto& local = m_functionStack[fnIdx - 1].locals[*index];
+        local.isCaptured = true;
+        return AddUpvalue(fnIdx, local.slot, true, local.isConst);
     }
     else
     {

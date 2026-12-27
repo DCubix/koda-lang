@@ -565,3 +565,120 @@ TEST_CASE(
 
     std::filesystem::remove_all(tmpDir, ec);
 }
+
+TEST_CASE("phase15_6: Compiler::Variable local metadata lookup")
+{
+    {
+        auto out = test::RunSource(
+            "let f = fn(x, y, z) => z\n"
+            "let res = f(1, 2, match (0) {\n"
+            "    0 => {\n"
+            "        let a = 1\n"
+            "        a = 2\n"
+            "        a\n"
+            "    }\n"
+            "})\n"
+            "print(res)\n"
+        );
+        CHECK(out.result == InterpretResult::Ok);
+        CHECK_EQ(out.output, Str("2\n"));
+    }
+
+    {
+        auto out = test::RunSource(
+            "{\n"
+            "    const x = match (0) {\n"
+            "        0 => {\n"
+            "            let y = 1\n"
+            "            y = 2\n"
+            "            y += 3\n"
+            "            y\n"
+            "        }\n"
+            "    }\n"
+            "    print(x)\n"
+            "}\n"
+        );
+        CHECK(out.result == InterpretResult::Ok);
+        CHECK_EQ(out.output, Str("5\n"));
+    }
+
+    {
+        auto out = test::RunSource(
+            "{\n"
+            "    let x = match (0) {\n"
+            "        0 => {\n"
+            "            let a = 1\n"
+            "            const b = 2\n"
+            "            b = 3\n"
+            "            b\n"
+            "        }\n"
+            "    }\n"
+            "}\n"
+        );
+        CHECK(out.compileError);
+        CHECK(out.HasDiagnosticContaining(
+            "Cannot assign to const variable 'b'"
+        ));
+    }
+
+    {
+        auto out = test::RunSource(
+            "{\n"
+            "    let x = match (0) {\n"
+            "        0 => {\n"
+            "            let a = 1\n"
+            "            const b = 2\n"
+            "            b += 1\n"
+            "            b\n"
+            "        }\n"
+            "    }\n"
+            "}\n"
+        );
+        CHECK(out.compileError);
+        CHECK(out.HasDiagnosticContaining(
+            "Cannot assign to const variable 'b'"
+        ));
+    }
+
+    {
+        auto out = test::RunSource(
+            "{\n"
+            "    const x = match (0) {\n"
+            "        0 => {\n"
+            "            let y = 10\n"
+            "            let inc = fn() {\n"
+            "                y += 1\n"
+            "                return y\n"
+            "            }\n"
+            "            inc()\n"
+            "            inc()\n"
+            "        }\n"
+            "    }\n"
+            "    print(x)\n"
+            "}\n"
+        );
+        CHECK(out.result == InterpretResult::Ok);
+        CHECK_EQ(out.output, Str("12\n"));
+    }
+
+    {
+        auto out = test::RunSource(
+            "{\n"
+            "    let x = match (0) {\n"
+            "        0 => {\n"
+            "            let a = 1\n"
+            "            const b = 2\n"
+            "            let bad = fn() {\n"
+            "                b = 3\n"
+            "            }\n"
+            "            bad()\n"
+            "        }\n"
+            "    }\n"
+            "}\n"
+        );
+        CHECK(out.compileError);
+        CHECK(out.HasDiagnosticContaining(
+            "Cannot assign to const variable 'b'"
+        ));
+    }
+}
